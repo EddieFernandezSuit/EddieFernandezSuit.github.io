@@ -1,12 +1,9 @@
 body {
     font-family: 'Arial', sans-serif;
     background-color: #f9f9f9;
-/*     margin: 0; */
-/*     padding: 0; */
     display: flex;
     justify-content: center;
     align-items: center;
-/*     height: 100vh; */
   }
   
   .container {
@@ -73,16 +70,6 @@ body {
     border-color: #007bff;
   }
   
-  .form-inline {
-    display: flex;
-    justify-content: space-between;
-    gap: 10px;
-  }
-  
-  .form-inline .form-group {
-    flex: 1; /* Allow fields to share equal space */
-  }
-  
   .btn {
     background-color: #007bff;
     color: #fff;
@@ -98,27 +85,6 @@ body {
     background-color: #0056b3;
   }
   
-  #result {
-    margin-top: 15px;
-    text-align: center;
-    color: red;
-    font-size: 14px;
-  }
-  
-  /* .privacy-info {
-    margin-top: 20px;
-    padding: 15px;
-    background-color: #f0f8ff;
-    border: 1px solid #d3d3d3;
-    border-radius: 8px;
-  }
-  
-  .privacy-info h2 {
-    font-size: 1.5em;
-    margin-bottom: 10px;
-  }
-   */
   .privacy-info p {
-    /* margin: 10px 0; */
     line-height: 1.6;
   }

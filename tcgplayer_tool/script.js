@@ -1,75 +1,122 @@
+// #6 envelope (6.5 x 3.625 inches), in PDF points (72 per inch)
+const PAGE_WIDTH = 6.5 * 72;
+const PAGE_HEIGHT = 3.625 * 72;
+const FONT_SIZE = 12;
+const MIN_FONT_SIZE = 8;
+const LINE_SPACING = 15;
+const RIGHT_MARGIN = 15;
+
+const RETURN_X = 20;
+const RETURN_Y = 45;
+const RECIPIENT_X = 200;
+const RECIPIENT_Y = 160;
+
+// Largest size (up to FONT_SIZE) at which every line fits in maxWidth.
+// Throws if a line contains characters the font can't encode.
+function fitFontSize(font, lines, maxWidth) {
+  const widest = Math.max(...lines.map((line) => font.widthOfTextAtSize(line, FONT_SIZE)));
+  if (widest <= maxWidth) return FONT_SIZE;
+  return Math.max(MIN_FONT_SIZE, Math.floor((FONT_SIZE * maxWidth / widest) * 10) / 10);
+}
+
+function drawLines(page, font, lines, x, y, size) {
+  lines.forEach((line, i) => {
+    page.drawText(line, { x, y: PAGE_HEIGHT - (y + LINE_SPACING * i), size, font });
+  });
+}
+
+function parseCsv(file) {
+  return new Promise((resolve, reject) => {
+    Papa.parse(file, {
+      header: true,
+      skipEmptyLines: true,
+      complete: (results) => resolve(results.data),
+      error: (error) => reject(error),
+    });
+  });
+}
+
+function downloadPdf(pdfBytes) {
+  const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'envelopes.pdf';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
 document.getElementById('form').addEventListener('submit', async (event) => {
-    event.preventDefault();
-  
-    // Get return address values
-    const returnName = document.getElementById('returnName').value.trim();
-    const returnStreet = document.getElementById('returnStreet').value.trim();
-    const returnCity = document.getElementById('returnCity').value.trim();
-    const returnStateZip = document.getElementById('returnStateZip').value.trim();
-    const returnAddress = { returnName, returnStreet, returnCity, returnStateZip };
-  
-    // Get CSV file
-    const fileInput = document.getElementById('file');
-    const file = fileInput.files[0];
-    if (!file) {
-      alert('Please upload a CSV file.');
+  event.preventDefault();
+
+  const value = (id) => document.getElementById(id).value.trim();
+  const returnLines = [
+    value('returnName'),
+    value('returnStreet'),
+    `${value('returnCity')}, ${value('returnStateZip')}`,
+  ];
+
+  const file = document.getElementById('file').files[0];
+  if (!file) {
+    alert('Please upload a CSV file.');
+    return;
+  }
+
+  try {
+    const rows = await parseCsv(file);
+    const orders = rows.filter((row) => row['Order #']);
+    if (orders.length === 0) {
+      alert('No orders were found in this file. Make sure you uploaded the shipping export CSV from TCGPlayer (it needs an "Order #" column).');
       return;
     }
-  
-    // Parse CSV
-    const csvData = await new Promise((resolve, reject) => {
-      Papa.parse(file, {
-        header: true,
-        complete: (results) => resolve(results.data),
-        error: (error) => reject(error),
-      });
-    });
-  
-    // Generate PDF
-    const pdfDoc = await PDFLib.PDFDocument.create();
-    const pageWidth = 6.5 * 72; // #6 envelope width (6.5 inches)
-    const pageHeight = 3.625 * 72; // #6 envelope height (3.625 inches)
-    const fontSize = 12;
-  
-    csvData.forEach((row) => {
-      if(row['Order #']){
-        console.log(row)
-        const { FirstName, LastName, Address1, Address2, City, State, PostalCode } = row;
-        const page = pdfDoc.addPage([pageWidth, pageHeight]);
-        
-        const returnAddressX = 20;
-        const returnAddressY = 45;
-        const AddressYDist = 15;
-        const recipientAddressX = 200;
-        const recipientAddressY = 160;
 
-        page.drawText(`${returnAddress.returnName}`, { x: returnAddressX, y: pageHeight - returnAddressY, size: fontSize });
-        page.drawText(`${returnAddress.returnStreet}`, { x: returnAddressX, y: pageHeight - (returnAddressY + AddressYDist), size: fontSize });
-        page.drawText(`${returnAddress.returnCity}, ${returnAddress.returnStateZip}`, { x: returnAddressX, y: pageHeight - (returnAddressY + AddressYDist * 2), size: fontSize });
-    
-        
-        page.drawText(`${FirstName} ${LastName}`, { x: recipientAddressX, y: pageHeight - recipientAddressY, size: fontSize });
-        page.drawText(`${Address1}`, { x: recipientAddressX, y: pageHeight - (recipientAddressY + AddressYDist), size: fontSize });
-        if (Address2) {
-            page.drawText(`${Address2}`, { x: recipientAddressX, y: pageHeight - (recipientAddressY + AddressYDist * 2), size: fontSize });
-            page.drawText(`${City}, ${State} ${PostalCode}`, { x: recipientAddressX, y: pageHeight - (recipientAddressY + AddressYDist * 3), size: fontSize });
-        }else{
-            page.drawText(`${City}, ${State} ${PostalCode}`, { x: recipientAddressX, y: pageHeight - (recipientAddressY + AddressYDist * 2), size: fontSize });
-        }
+    const pdfDoc = await PDFLib.PDFDocument.create();
+    const font = await pdfDoc.embedFont(PDFLib.StandardFonts.Helvetica);
+
+    let returnSize;
+    try {
+      returnSize = fitFontSize(font, returnLines, PAGE_WIDTH - RETURN_X - RIGHT_MARGIN);
+    } catch (e) {
+      alert('Your return address contains a character that can\'t be printed. Please use plain letters, numbers and punctuation.');
+      return;
+    }
+
+    const skipped = [];
+    orders.forEach((row) => {
+      const { FirstName = '', LastName = '', Address1 = '', Address2 = '', City = '', State = '', PostalCode = '' } = row;
+      const recipientLines = [`${FirstName} ${LastName}`.trim(), Address1];
+      if (Address2) recipientLines.push(Address2);
+      recipientLines.push(`${City}, ${State} ${PostalCode}`);
+
+      // Measure before adding the page, so an unprintable name doesn't leave a half-drawn envelope.
+      let recipientSize;
+      try {
+        recipientSize = fitFontSize(font, recipientLines, PAGE_WIDTH - RECIPIENT_X - RIGHT_MARGIN);
+      } catch (e) {
+        skipped.push(`${row['Order #']} (${recipientLines[0]})`);
+        return;
       }
+
+      const page = pdfDoc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
+      drawLines(page, font, returnLines, RETURN_X, RETURN_Y, returnSize);
+      drawLines(page, font, recipientLines, RECIPIENT_X, RECIPIENT_Y, recipientSize);
     });
-  
-    // Save PDF
-    const pdfBytes = await pdfDoc.save();
-    const blob = new Blob([pdfBytes], { type: 'application/pdf' });
-    const url = URL.createObjectURL(blob);
-  
-    // Create a download link
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'envelopes.pdf';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-  });
-  
+
+    if (pdfDoc.getPageCount() === 0) {
+      alert(`None of the envelopes could be created because the addresses contain characters that can't be printed:\n\n${skipped.join('\n')}`);
+      return;
+    }
+
+    downloadPdf(await pdfDoc.save());
+
+    if (skipped.length > 0) {
+      const created = pdfDoc.getPageCount();
+      alert(`${created} ${created === 1 ? 'envelope was' : 'envelopes were'} created. These orders were skipped because their addresses contain characters that can't be printed, so please address them by hand:\n\n${skipped.join('\n')}`);
+    }
+  } catch (error) {
+    console.error(error);
+    alert('Something went wrong while creating the PDF. Please check that you uploaded the TCGPlayer shipping export CSV and try again.');
+  }
+});
